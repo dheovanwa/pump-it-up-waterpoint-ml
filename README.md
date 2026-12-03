@@ -2,8 +2,6 @@
 
 Exploratory Data Analysis (EDA) and leakage-free data preprocessing pipeline for the DrivenData **Pump It Up: Data Mining the Water Table** dataset.
 
-> **Scope:** Repository setup, data quality audit, exploratory data analysis (EDA), and a leakage-free data preprocessing pipeline.
-
 ## Project Structure
 
 ```text
