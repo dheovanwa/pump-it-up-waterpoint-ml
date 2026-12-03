@@ -139,7 +139,7 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
 class FrequencyEncoder(OneToOneFeatureMixin, BaseEstimator, TransformerMixin):
     """Map high-cardinality categories to training-split relative frequencies (unseen -> 0.0)."""
 
-    # shortcut: frequency encoding can collide on rare categories with equal counts; upgrade to out-of-fold target encoding in Assignment II if needed
+    # shortcut: frequency encoding can collide on rare categories with equal counts; upgrade to out-of-fold target encoding during cross-validation if needed
     def fit(self, X, y=None):
         df = pd.DataFrame(X)
         self.n_features_in_ = df.shape[1]

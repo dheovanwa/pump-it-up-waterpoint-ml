@@ -2,7 +2,7 @@
 
 Exploratory Data Analysis (EDA) and leakage-free data preprocessing pipeline for the DrivenData **Pump It Up: Data Mining the Water Table** dataset.
 
-> **Scope Note:** Assignment I strictly covers repository setup, data quality audit, EDA, preprocessing pipeline, and model selection planning. **No machine learning models are trained in this phase**; training and evaluation are reserved for Assignment II.
+> **Scope:** Repository setup, data quality audit, exploratory data analysis (EDA), and a leakage-free data preprocessing pipeline.
 
 ## Project Structure
 
@@ -40,8 +40,3 @@ uv pip install --python .venv/bin/python -r requirements.txt
    - `X_train_smote.csv` / `y_train_smote.csv` (`67,743` rows, `22,581` per class — SMOTE applied strictly to train)
    - `preprocessor.joblib`, `label_encoder.joblib`, `class_weights.joblib` (`0.6138`, `4.5864`, `0.8675`)
 
-## Assignment II Model Roadmap (Planned Only)
-
-1. **Random Forest (RF)** — *Domejean (2020), "Pump it Up: Data Mining the Water Table" (ResearchGate)*
-2. **XGBoost** — *Domejean (2020); "Pump It Up: Predict Water Pump Status using Attentive Tabular Learning" (ResearchGate, 2023)*
-3. **TabNet (with Focal Loss)** — *"Pump It Up: Predict Water Pump Status using Attentive Tabular Learning" (ResearchGate, 2023)*
