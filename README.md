@@ -11,7 +11,7 @@ Exploratory Data Analysis (EDA) and leakage-free data preprocessing pipeline for
 ├── dataset/                              # Read-only raw Kaggle/DrivenData CSVs (gitignored)
 ├── data/processed/                       # Exported splits & joblib artifacts (gitignored)
 ├── notebooks/
-│   └── 01_eda_and_preprocessing.ipynb    # Primary Assignment I deliverable (Sections A–D)
+│   └── 01_eda_and_preprocessing.ipynb    # Primary Assignment I deliverable (Sections A–C)
 ├── src/
 │   ├── __init__.py
 │   └── preprocessing.py                  # Leakage-free sklearn Pipeline & custom transformers
