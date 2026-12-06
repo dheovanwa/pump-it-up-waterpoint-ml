@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from imblearn.over_sampling import SMOTENC
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
@@ -15,11 +16,17 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, RobustScal
 # - recorded_by: single constant value across all rows
 # - num_private: 98.7% zeros, undocumented
 # - wpt_name: 37k+ near-unique arbitrary waterpoint names
-# - scheme_name: 47.4% missing noisy text (scheme_management retained)
+# - scheme_name: 48.5% explicit missing noisy text (scheme_management retained)
 # - quantity_group, payment: exact 1-to-1 duplicates of quantity and payment_type
 # - extraction_type_group, extraction_type_class, management_group, quality_group,
 #   source_type, source_class, waterpoint_type_group: coarser duplicates of kept columns
-# - region_code: redundant with region + district_code + lga
+# - region_code: redundant with region + region_district + lga
+# - district_code: retained internally for hierarchical (region, district_code) median
+#   imputation, then dropped after forming the composite region_district feature (K5)
+# Retained zero-valued features (K3) & missingness indicators (K4):
+# - amount_tsh, population: zeros retained as values alongside *_is_zero indicators
+# - construction_year_missing, gps_height_missing, gps_coord_missing: computed before
+#   disguised-zero replacement and hierarchical imputation
 DROP_COLS = [
     "id",
     "recorded_by",
@@ -49,11 +56,18 @@ NUM_COLS = [
     "month_recorded",
     "pump_age",
 ]
+FLAG_COLS = [
+    "amount_tsh_is_zero",
+    "population_is_zero",
+    "construction_year_missing",
+    "gps_height_missing",
+    "gps_coord_missing",
+]
 HIGH_CARD_COLS = ["funder", "installer", "ward", "subvillage", "lga"]
 LOW_CARD_COLS = [
     "basin",
     "region",
-    "district_code",
+    "region_district",
     "public_meeting",
     "scheme_management",
     "permit",
@@ -80,6 +94,22 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
 
     def _clean_base(self, X: pd.DataFrame) -> pd.DataFrame:
         df = X.copy()
+        # K3 & K4: compute binary indicator flags BEFORE disguised-zero replacement and imputation
+        df["amount_tsh_is_zero"] = (df["amount_tsh"] == 0).astype(np.float64)
+        df["population_is_zero"] = (df["population"] == 0).astype(np.float64)
+        df["construction_year_missing"] = (
+            df["construction_year"].isna() | (df["construction_year"] == 0)
+        ).astype(np.float64)
+        df["gps_height_missing"] = (
+            df["gps_height"].isna() | (df["gps_height"] == 0)
+        ).astype(np.float64)
+        df["gps_coord_missing"] = (
+            df["longitude"].isna()
+            | (df["longitude"] == 0)
+            | df["latitude"].isna()
+            | (df["latitude"] > -0.01)
+        ).astype(np.float64)
+
         df.loc[df["longitude"] == 0, "longitude"] = np.nan
         df.loc[df["latitude"] > -0.01, "latitude"] = np.nan
         # shortcut: exact 0 gps_height treated as disguised missing (negative coastal heights kept); add missingness indicator if altitude=0m matters
@@ -90,9 +120,15 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
             s = df[col].astype("string").str.strip().str.lower().fillna("missing")
             df[col] = s.where(~s.isin(_MISSING_TOKENS), "missing").astype(object)
 
-        for col in LOW_CARD_COLS:
+        raw_low_cols = ["district_code", *[c for c in LOW_CARD_COLS if c != "region_district"]]
+        for col in raw_low_cols:
             s = df[col].astype("string").str.strip().fillna("missing")
             df[col] = s.replace({"": "missing", "<NA>": "missing"}).astype(object)
+
+        # K5: composite region_district feature (district_code kept temporarily for grouped imputation)
+        df["region_district"] = (
+            df["region"].astype(str) + "_" + df["district_code"].astype(str)
+        ).astype(object)
 
         return df
 
@@ -126,7 +162,7 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
         # Clip 9 anomalous rows where construction_year > year_recorded
         df["pump_age"] = np.maximum(0.0, df["year_recorded"] - np.round(df["construction_year"]))
 
-        drop_existing = [c for c in [*DROP_COLS, "date_recorded"] if c in df.columns]
+        drop_existing = [c for c in [*DROP_COLS, "date_recorded", "district_code"] if c in df.columns]
         return df.drop(columns=drop_existing)
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -194,6 +230,7 @@ def build_preprocessing_pipeline() -> Pipeline:
             ("num", num_pipe, NUM_COLS),
             ("high_card", high_card_pipe, HIGH_CARD_COLS),
             ("low_card", low_card_pipe, LOW_CARD_COLS),
+            ("flags", "passthrough", FLAG_COLS),
         ],
         remainder="drop",
         verbose_feature_names_out=False,
@@ -205,3 +242,56 @@ def build_preprocessing_pipeline() -> Pipeline:
             ("encode_scale", encode_scale),
         ]
     )
+
+
+def make_smotenc_train(
+    preprocessor: Pipeline,
+    X_train: pd.DataFrame,
+    y_train: np.ndarray | pd.Series,
+    random_state: int = 42,
+    k_neighbors: int = 5,
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """Generate a leakage-free SMOTENC-resampled training set using already-fitted transformers.
+
+    Numeric columns are cleaned, imputed, and scaled first so SMOTENC computes distances in
+    the robust-scaled space, while categoricals and binary flags are resampled as discrete
+    strings and then encoded with the already-fitted training encoders (no refit).
+    """
+    clean = preprocessor.named_steps["clean"].transform(X_train)
+    ct = preprocessor.named_steps["encode_scale"]
+
+    X_skew = ct.named_transformers_["skew_num"].transform(clean[SKEW_NUM_COLS])
+    X_num = ct.named_transformers_["num"].transform(clean[NUM_COLS])
+    X_cont = np.hstack([X_skew, X_num]).astype(np.float64)
+    n_skew = len(SKEW_NUM_COLS)
+    n_cont = X_cont.shape[1]
+
+    cont_cols = [*SKEW_NUM_COLS, *NUM_COLS]
+    cat_cols = [*HIGH_CARD_COLS, *LOW_CARD_COLS, *FLAG_COLS]
+
+    X_mix = pd.DataFrame(X_cont, columns=cont_cols, index=clean.index)
+    for col in [*HIGH_CARD_COLS, *LOW_CARD_COLS]:
+        X_mix[col] = clean[col].astype(str).astype(object)
+    for col in FLAG_COLS:
+        X_mix[col] = clean[col].astype(int).astype(str).astype(object)
+
+    cat_indices = list(range(n_cont, n_cont + len(cat_cols)))
+    smotenc = SMOTENC(
+        categorical_features=cat_indices,
+        random_state=random_state,
+        k_neighbors=k_neighbors,
+    )
+    X_res_mix, y_res = smotenc.fit_resample(X_mix, y_train)
+
+    X_res_skew = X_res_mix.iloc[:, :n_skew].to_numpy(dtype=np.float64)
+    X_res_num = X_res_mix.iloc[:, n_skew:n_cont].to_numpy(dtype=np.float64)
+    X_res_high = ct.named_transformers_["high_card"].transform(X_res_mix[HIGH_CARD_COLS])
+    X_res_low = ct.named_transformers_["low_card"].transform(X_res_mix[LOW_CARD_COLS])
+    X_res_flags = X_res_mix[FLAG_COLS].astype(np.float64).to_numpy()
+
+    X_res_arr = np.hstack([X_res_skew, X_res_num, X_res_high, X_res_low, X_res_flags]).astype(
+        np.float32
+    )
+    feature_names = preprocessor.get_feature_names_out()
+    X_res_df = pd.DataFrame(X_res_arr, columns=feature_names)
+    return X_res_df, np.asarray(y_res)
