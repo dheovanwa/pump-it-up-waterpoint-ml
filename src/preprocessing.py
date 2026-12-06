@@ -22,8 +22,8 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, RobustScal
 #   source_type, source_class, waterpoint_type_group: coarser duplicates of kept columns
 # - region_code: redundant with region + region_district + lga
 # - district_code: retained internally for hierarchical (region, district_code) median
-#   imputation, then dropped after forming the composite region_district feature (K5)
-# Retained zero-valued features (K3) & missingness indicators (K4):
+#   imputation, then dropped after forming the composite region_district feature
+# Retained zero-valued features & binary missingness indicators:
 # - amount_tsh, population: zeros retained as values alongside *_is_zero indicators
 # - construction_year_missing, gps_height_missing, gps_coord_missing: computed before
 #   disguised-zero replacement and hierarchical imputation
@@ -94,7 +94,7 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
 
     def _clean_base(self, X: pd.DataFrame) -> pd.DataFrame:
         df = X.copy()
-        # K3 & K4: compute binary indicator flags BEFORE disguised-zero replacement and imputation
+        # Compute binary indicator flags BEFORE disguised-zero replacement and imputation
         df["amount_tsh_is_zero"] = (df["amount_tsh"] == 0).astype(np.float64)
         df["population_is_zero"] = (df["population"] == 0).astype(np.float64)
         df["construction_year_missing"] = (
@@ -125,7 +125,7 @@ class WaterPumpCleaner(BaseEstimator, TransformerMixin):
             s = df[col].astype("string").str.strip().fillna("missing")
             df[col] = s.replace({"": "missing", "<NA>": "missing"}).astype(object)
 
-        # K5: composite region_district feature (district_code kept temporarily for grouped imputation)
+        # Composite region_district feature (district_code kept temporarily for grouped imputation)
         df["region_district"] = (
             df["region"].astype(str) + "_" + df["district_code"].astype(str)
         ).astype(object)
