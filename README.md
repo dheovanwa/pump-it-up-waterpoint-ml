@@ -42,5 +42,5 @@ uv pip install --python .venv/bin/python -r requirements.txt
    - `X_train.csv` / `y_train.csv` (`41,554` rows, 70%)
    - `X_val.csv` / `y_val.csv` (`8,904` rows, 15%)
    - `X_test.csv` / `y_test.csv` (`8,905` rows, 15%)
-   - `X_train_smotenc.csv` / `y_train_smotenc.csv` (`67,695` rows, `22,565` per class; `make_smotenc_train` transforms `HIGH_CARD_COLS` via fitted `high_card` pre-SMOTENC as continuous features while resampling `LOW_CARD_COLS` + `FLAG_COLS` as discrete categories, achieving `12.52s` runtime, `2,830.6 MB` peak RSS, 0% fractional OHE/FLAG values, and 0.00% zero-indicator mismatch)
+   - `X_train_smotenc.csv` / `y_train_smotenc.csv` (`67,695` rows, `22,565` per class; `make_smotenc_train` transforms `HIGH_CARD_COLS` via fitted `high_card` pre-SMOTENC as continuous features while resampling `LOW_CARD_COLS` + `FLAG_COLS` as discrete categories, achieving `17.27s` runtime, `2,738.3 MB` peak RSS, 0% fractional OHE/FLAG values, and 0.00% zero-indicator mismatch)
    - `preprocessor.joblib`, `label_encoder.joblib`, `class_weights.joblib` (`0.6138`, `4.5865`, `0.8674`)
